@@ -192,33 +192,58 @@
     function setLens(kicker, title, meta, more, on = true) {
       lensK.textContent = kicker; lensT.textContent = title; lensM.textContent = meta;
       lensMore.hidden = !more;
-      if (more) { lensMore.href = more; lensMore.textContent = `More on ${PAGE_NAME[more] || 'this'} →`; }
+      if (more) { lensMore.href = more; lensMore.textContent = `查看详情 · ${PAGE_NAME[more] || 'More'} →`; }
       lens.classList.toggle('on', on);
     }
     function resetLens() {
       setLens('Up close', '点选一段经历。',
-        '选中横条查看一段经历，点上方的短刻度读细节。', null, false);
+        '悬停预览，点击固定。选定后可以滚动到详情链接。', null, false);
     }
-    function clear() {
+    // Hover/focus is transient. Activation pins one stable data key, not an SVG node:
+    // a width change rebuilds the nodes, including during device rotation.
+    let pinned = null;
+    const choices = new Map();
+    const figure = svg.closest('figure');
+    function cleanPaint() {
       svg.classList.remove('dim');
       svg.querySelectorAll('.on, .lit').forEach(n => n.classList.remove('on', 'lit'));
-      resetLens();
     }
+    function clear(restoreFocus = false) {
+      const previous = choices.get(pinned);
+      if (restoreFocus) previous?.node.focus({preventScroll:true});
+      previous?.node.setAttribute('aria-pressed','false');
+      pinned = null; delete lens.dataset.pinned;
+      cleanPaint(); resetLens();
+    }
+    function clearPreview() { if (pinned === null) clear(); }
     function highlight(lit, on, kicker, title, meta, more) {
-      clear();
-      svg.classList.add('dim');
+      cleanPaint(); svg.classList.add('dim');
       for (const n of lit) n.classList.add('lit');
       on.classList.add('on');
-      setLens(kicker, title, meta, more);
+      setLens(pinned === null ? kicker : `已选定 · ${kicker}`, title, meta, more);
+    }
+    function pin(key) {
+      const entry=choices.get(key);
+      if (!entry) return;
+      choices.get(pinned)?.node.setAttribute('aria-pressed','false');
+      pinned=key; lens.dataset.pinned='true'; entry.node.setAttribute('aria-pressed','true'); entry.show();
     }
     function examine(node, show, label) {
-      node.setAttribute('tabindex', '0');
-      node.setAttribute('role', 'button');
-      if (label) node.setAttribute('aria-label', label);
-      node.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') show(); });
-      node.addEventListener('focus', show);
-      node.addEventListener('blur', e => { if (!lens.contains(e.relatedTarget)) clear(); });
-      node.addEventListener('click', show);
+      const key=node.dataset.choice;
+      choices.set(key,{node,show});
+      node.setAttribute('tabindex','0'); node.setAttribute('role','button');
+      node.setAttribute('aria-controls',lens.id); node.setAttribute('aria-pressed','false');
+      if(label) node.setAttribute('aria-label',label);
+      const preview=()=>{ if(pinned===null) show(); };
+      node.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse') preview()});
+      node.addEventListener('focus',preview);
+      node.addEventListener('blur',e=>{if(!figure.contains(e.relatedTarget)) clearPreview()});
+      node.addEventListener('click',()=>pin(key));
+      node.addEventListener('keydown',e=>{
+        if(e.key!=='Enter' && e.key!==' ') return;
+        e.preventDefault(); pin(key);
+        if(!lensMore.hidden) lensMore.focus({preventScroll:true});
+      });
     }
 
     /* Reveal */
@@ -253,14 +278,14 @@
       lastW = width;
       const G = geometry(width);
       const { X0, X1, TOP, LANE, W } = G;
+      const keep=pinned; clear(); choices.clear();
       svg.replaceChildren();
-      clear();
       items = [];
       const r = seeded(20200101);
       const tStart = utc(life.start || '2020-01-01').getTime();
       const tEnd = utc(life.asOf).getTime();
       const xOf = d => Math.round(X0 + clamp((d.getTime() - tStart) / (tEnd - tStart), 0, 1) * (X1 - X0));
-      const track = (node, key, delay) => items.push({ node, key, delay });
+      const track = (node, key, delay) => { node.dataset.choice=key; items.push({node,key,delay}); };
 
       const chapters = (life.limbs || [])
         .map(l => ({ ...l, start: utc(l.start), end: l.end === 'now' ? null : utc(l.end) }))
@@ -328,8 +353,7 @@
         examine(g, () => highlight(lit, g, `Chapter · ${span}`, ch.name, `${ch.blurb || ''}${count}`.trim(), ch.more),
           `${ch.name}, ${span}. ${ch.blurb || ''}${leaves.length > 1 ? ` Includes ${leaves.map(l => l.title).join(', ')}.` : ''}`);
 
-        // Details are small ticks above the bar. Pointer users can poke them; keyboard and
-        // screen-reader users get the same list from the chapter itself, so they are not tab stops.
+        // Detail ticks share the same keyboard and pointer activation as chapters.
         const gap = leaves.length ? (xe - xs) / leaves.length : 0;
         leaves.forEach((leaf, j) => {
           const lx = Math.round(xs + gap * (j + 0.5));
@@ -345,8 +369,7 @@
           lit.push(node);
           track(node, `leaf:${ch.key}:${leaf.title}`, 220 + i * 80 + j * 30);
           const show = () => highlight(lit, node, leaf.year || span, leaf.title, leaf.text || '', ch.more);
-          node.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') show(); });
-          node.addEventListener('click', e => { e.stopPropagation(); show(); });
+          examine(node,show,`${ch.name} · ${leaf.title}`);
         });
       });
 
@@ -398,6 +421,7 @@
       track(nowG, 'now', 600);
 
       // The walker's feet on the axis (2 px thick, centred on axisY); it stops a step short of the cursor.
+      if (keep !== null) pin(keep);
       walker.mount(layers.walker, X0, X1 - 3 - 4, axisY - 1);
 
       // Before the first reveal everything waits hidden. After it, only what is new
@@ -413,17 +437,13 @@
     }
 
     /* Wiring that survives rebuilds */
-    const offTimeline = n => !svg.contains(n) && !lens.contains(n);
-    svg.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && offTimeline(e.relatedTarget)) clear(); });
-    lens.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && offTimeline(e.relatedTarget)) clear(); });
-    lensMore.addEventListener('blur', e => { if (offTimeline(e.relatedTarget)) clear(); });
-    svg.addEventListener('keydown', e => {
-      if (e.key === 'Escape') { clear(); document.activeElement?.blur?.(); }
+    figure.addEventListener('pointerleave',e=>{ if(e.pointerType==='mouse') clearPreview(); });
+    figure.addEventListener('focusout',e=>{ if(!figure.contains(e.relatedTarget)) clearPreview(); });
+    document.addEventListener('keydown',e=>{
+      if(e.key==='Escape' && lens.classList.contains('on')) { e.preventDefault(); clear(figure.contains(document.activeElement)); }
     });
-    lens.querySelector('.lens-close')?.addEventListener('click', clear);
-    document.addEventListener('pointerdown', e => {
-      if (lens.classList.contains('on') && offTimeline(e.target)) clear();
-    });
+    lens.querySelector('.lens-close').addEventListener('click',()=>clear(true));
+    document.addEventListener('pointerdown',e=>{ if(!figure.contains(e.target)) clearPreview(); });
     let pending = 0;
     new ResizeObserver(() => {
       cancelAnimationFrame(pending);

@@ -425,3 +425,7 @@ a:hover { background: var(--ink); color: var(--paper); text-decoration: none; }
 .credit{display:inline-block;font:11px/1.6 var(--mono);color:var(--muted);text-underline-offset:3px}.credit:hover{color:var(--ink)}
 .work-sec p{overflow-wrap:anywhere}.work-sec h2{line-height:1.5}.work-sec p[lang=zh-CN],.intro,.lede{line-height:1.85}.work-sec .project-link{display:inline-block;margin-top:10px;text-underline-offset:4px}.sky-controls{color:var(--muted);font:11px var(--mono);background:var(--paper);border:1px solid var(--faint);cursor:pointer;padding:4px 8px}.footer{flex-wrap:wrap}.footer-stamp{white-space:nowrap}.tl-legend{flex-wrap:wrap}
 @media(max-width:520px){.site-nav{flex-wrap:wrap}.credit{font-size:11px}.page h1{overflow-wrap:anywhere}.masthead{row-gap:8px}}
+
+/* Pinned details are dismissible on both the desktop figure and the mobile sheet. */
+@media (min-width:901px){.timeline-figure .lens{position:relative;padding-right:56px}.lens[data-pinned] .lens-close{display:block;position:absolute;right:8px;top:8px;width:36px;height:36px;border:1px solid var(--faint);background:var(--paper);color:var(--ink);cursor:pointer;font:20px var(--mono)}}
+.lens-more{padding-block:5px}.lens-more:focus-visible,.lens-close:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
